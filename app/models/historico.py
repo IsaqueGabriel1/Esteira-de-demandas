@@ -17,6 +17,7 @@ class TipoEvento:
     RETOMADA = "RETOMADA"
     CANCELAMENTO = "CANCELAMENTO"
     COMENTARIO = "COMENTARIO"
+    PASTA_REDE = "PASTA_REDE"
 
     ROTULOS = {
         CRIACAO: "Criação",
@@ -33,6 +34,7 @@ class TipoEvento:
         RETOMADA: "Voltou para Em andamento",
         CANCELAMENTO: "Cancelamento",
         COMENTARIO: "Comentário",
+        PASTA_REDE: "Pasta da rede",
     }
     ICONES = {
         CRIACAO: "bi-plus-circle",
@@ -49,6 +51,7 @@ class TipoEvento:
         RETOMADA: "bi-arrow-left-circle",
         CANCELAMENTO: "bi-slash-circle",
         COMENTARIO: "bi-chat-left-text",
+        PASTA_REDE: "bi-folder2-open",
     }
 
 

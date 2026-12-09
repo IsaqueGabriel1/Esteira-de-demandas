@@ -10,7 +10,10 @@ from datetime import date, timedelta
 from sqlalchemy import and_, func, or_
 
 from ..extensions import db
-from ..models import ComentarioDemanda, Demanda, Eixo, HistoricoDemanda, LeituraComentarios, TipoEvento, Usuario, demanda_apoio
+from ..models import (
+    ComentarioDemanda, Demanda, Eixo, HistoricoDemanda, LeituraComentarios, PastaRedeDemanda, TipoEvento, Usuario,
+    demanda_apoio,
+)
 from ..models.base import agora
 from . import divisao_service, gut, permissoes
 from .erros import PermissaoNegada, RegraNegocioError
@@ -19,6 +22,8 @@ from .fluxo import Acao, Status, acao_por_arraste, proximo_status, transicao_per
 
 TAMANHO_MINIMO_JUSTIFICATIVA = 10
 TAMANHO_MAXIMO_PASTA_REDE = 500
+TAMANHO_MAXIMO_NOME_PASTA = 100
+MAXIMO_PASTAS_REDE = 20
 TAMANHO_MAXIMO_COMENTARIO = 4000
 # Quantos dias antes do prazo a demanda aparece no sino como "vence em breve"
 DIAS_AVISO_PRAZO = 3
@@ -153,24 +158,53 @@ def definir_gut(usuario, demanda, gravidade, urgencia, tendencia):
 # Pasta da rede
 # ---------------------------------------------------------------------------
 
-def pode_definir_pasta_rede(usuario, demanda):
-    """Quem trabalha na demanda (responsável e apoio) atualiza a pasta na tela da demanda."""
-    return (_eh_atribuido(usuario, demanda) or usuario in demanda.apoios) and not demanda.finalizada
+def pode_gerenciar_pastas(usuario, demanda):
+    """Responsável, apoio e quem pode editar a demanda adicionam e removem pastas na tela da demanda."""
+    return (
+        _eh_atribuido(usuario, demanda)
+        or usuario in demanda.apoios
+        or permissoes.pode_editar_demanda(usuario.perfil)
+    ) and not demanda.finalizada
 
 
-def definir_pasta_rede(usuario, demanda, pasta_rede):
-    if not (_eh_atribuido(usuario, demanda) or usuario in demanda.apoios):
-        raise PermissaoNegada("Somente o responsável e os usuários de apoio podem alterar a pasta da rede.")
-    _exigir_nao_finalizada(demanda)
-    pasta_rede = _texto_opcional(pasta_rede)
-    if pasta_rede and len(pasta_rede) > TAMANHO_MAXIMO_PASTA_REDE:
-        raise RegraNegocioError(f"A pasta da rede deve ter no máximo {TAMANHO_MAXIMO_PASTA_REDE} caracteres.")
-    if demanda.pasta_rede == pasta_rede:
-        return False
-    demanda.pasta_rede = pasta_rede
-    _registrar(demanda, usuario, TipoEvento.EDICAO, "Alterado: pasta da rede.")
+def _nova_pasta(usuario, demanda, caminho, nome=None):
+    """Valida e anexa a pasta à demanda (sem commit). Retorna a pasta ou None se o caminho estiver vazio."""
+    caminho, nome = _texto_opcional(caminho), _texto_opcional(nome)
+    if not caminho:
+        return None
+    if len(caminho) > TAMANHO_MAXIMO_PASTA_REDE:
+        raise RegraNegocioError(f"O caminho da pasta deve ter no máximo {TAMANHO_MAXIMO_PASTA_REDE} caracteres.")
+    if nome and len(nome) > TAMANHO_MAXIMO_NOME_PASTA:
+        raise RegraNegocioError(f"O nome da pasta deve ter no máximo {TAMANHO_MAXIMO_NOME_PASTA} caracteres.")
+    if any(p.caminho == caminho for p in demanda.pastas):
+        raise RegraNegocioError("Essa pasta já está na demanda.")
+    if len(demanda.pastas) >= MAXIMO_PASTAS_REDE:
+        raise RegraNegocioError(f"A demanda pode ter no máximo {MAXIMO_PASTAS_REDE} pastas da rede.")
+    pasta = PastaRedeDemanda(caminho=caminho, nome=nome, criado_por_id=usuario.id)
+    demanda.pastas.append(pasta)
+    _registrar(demanda, usuario, TipoEvento.PASTA_REDE, f"Adicionou a pasta: {pasta.rotulo}.")
+    return pasta
+
+
+def adicionar_pasta(usuario, demanda, caminho, nome=None):
+    if not pode_gerenciar_pastas(usuario, demanda):
+        raise PermissaoNegada("Você não pode alterar as pastas da rede desta demanda.")
+    if not _texto_opcional(caminho):
+        raise RegraNegocioError("Informe o caminho ou link da pasta.")
+    pasta = _nova_pasta(usuario, demanda, caminho, nome)
     db.session.commit()
-    return True
+    return pasta
+
+
+def remover_pasta(usuario, demanda, pasta_id):
+    if not pode_gerenciar_pastas(usuario, demanda):
+        raise PermissaoNegada("Você não pode alterar as pastas da rede desta demanda.")
+    pasta = db.session.get(PastaRedeDemanda, pasta_id)
+    if pasta is None or pasta.demanda_id != demanda.id:
+        raise RegraNegocioError("Pasta não encontrada.")
+    demanda.pastas.remove(pasta)
+    _registrar(demanda, usuario, TipoEvento.PASTA_REDE, f"Removeu a pasta: {pasta.rotulo}.")
+    db.session.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -399,7 +433,7 @@ def atribuir(usuario, demanda, destino_id):
 def criar(usuario, dados):
     """Cria uma demanda.
 
-    dados: eixo_id, acao, produto, divisao, pasta_rede (opcional), inicio, termino, atribuido_id (opcional),
+    dados: eixo_id, acao, produto, divisao, pasta_rede (opcional: vira a primeira pasta), inicio, termino, atribuido_id (opcional),
            apoio_ids (lista), gravidade, urgencia, tendencia (opcionais)
     """
     if not permissoes.pode_criar_demanda(usuario.perfil):
@@ -409,7 +443,6 @@ def criar(usuario, dados):
     acao = _texto_obrigatorio(dados.get("acao"), "Ação")
     produto = _texto_obrigatorio(dados.get("produto"), "Produto / Entrega")
     divisao = divisao_service.validar_para_demanda(dados.get("divisao"))
-    pasta_rede = _texto_opcional(dados.get("pasta_rede"))
     inicio, termino = dados.get("inicio"), dados.get("termino")
     _validar_datas(inicio, termino)
 
@@ -423,11 +456,12 @@ def criar(usuario, dados):
         raise RegraNegocioError("O usuário atribuído não pode ser também usuário de apoio.")
 
     demanda = Demanda(
-        eixo=eixo, acao=acao, produto=produto, divisao=divisao, pasta_rede=pasta_rede, inicio=inicio, termino=termino,
+        eixo=eixo, acao=acao, produto=produto, divisao=divisao, inicio=inicio, termino=termino,
         status=Status.NOVA, criado_por_id=usuario.id,
     )
     db.session.add(demanda)
     _registrar(demanda, usuario, TipoEvento.CRIACAO, f"Demanda criada no {eixo.rotulo}.")
+    _nova_pasta(usuario, demanda, dados.get("pasta_rede"))
 
     _aplicar_gut(usuario, demanda, dados.get("gravidade"), dados.get("urgencia"), dados.get("tendencia"))
     if destino:
@@ -440,7 +474,8 @@ def criar(usuario, dados):
 
 
 def editar(usuario, demanda, dados):
-    """Edita campos da demanda. Mesmo formato de 'dados' de criar()."""
+    """Edita campos da demanda. Mesmo formato de 'dados' de criar(); as pastas da rede
+    são alteradas à parte (adicionar_pasta / remover_pasta)."""
     if not permissoes.pode_editar_demanda(usuario.perfil):
         raise PermissaoNegada("Apenas Gerente, Chefe de Divisão ou Gestor do Plano podem editar demandas.")
     _exigir_nao_finalizada(demanda)
@@ -449,7 +484,6 @@ def editar(usuario, demanda, dados):
     acao = _texto_obrigatorio(dados.get("acao"), "Ação")
     produto = _texto_obrigatorio(dados.get("produto"), "Produto / Entrega")
     divisao = divisao_service.validar_para_demanda(dados.get("divisao"), atual=demanda.divisao)
-    pasta_rede = _texto_opcional(dados.get("pasta_rede"))
     inicio, termino = dados.get("inicio"), dados.get("termino")
     _validar_datas(inicio, termino)
 
@@ -466,9 +500,6 @@ def editar(usuario, demanda, dados):
     if demanda.divisao != divisao:
         alteracoes.append(f"divisão: {demanda.divisao or '—'} → {divisao}")
         demanda.divisao = divisao
-    if demanda.pasta_rede != pasta_rede:
-        alteracoes.append("pasta da rede")
-        demanda.pasta_rede = pasta_rede
     if demanda.inicio != inicio:
         alteracoes.append(f"início: {_formatar_data(demanda.inicio)} → {_formatar_data(inicio)}")
         demanda.inicio = inicio

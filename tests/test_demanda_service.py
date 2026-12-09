@@ -342,20 +342,44 @@ def test_prazo_acordado_define_o_atraso(usuarios, nova_demanda):
     assert d.prazo_acordado is None
 
 
-def test_responsavel_e_apoio_alteram_a_pasta_da_rede(usuarios, nova_demanda):
+def test_responsavel_apoio_e_gestor_gerenciam_as_pastas_da_rede(usuarios, nova_demanda):
     d = nova_demanda(usuarios["gerente"], atribuido_id=usuarios["usuario"].id, apoio_ids=[usuarios["usuario2"].id])
-    assert svc.definir_pasta_rede(usuarios["usuario"], d, r"  \\servidor\outorgas  ")
-    assert d.pasta_rede == r"\\servidor\outorgas"
-    assert d.historico[0].descricao == "Alterado: pasta da rede."
-    assert svc.definir_pasta_rede(usuarios["usuario2"], d, "")
-    assert d.pasta_rede is None
-    assert not svc.definir_pasta_rede(usuarios["usuario2"], d, "  ")  # nada mudou
+    pasta = svc.adicionar_pasta(usuarios["usuario"], d, r"  \servidor\outorgas  ", " Planilhas ")
+    assert (pasta.caminho, pasta.nome) == (r"\servidor\outorgas", "Planilhas")
+    assert d.historico[0].descricao == r"Adicionou a pasta: Planilhas (\servidor\outorgas)."
+    svc.adicionar_pasta(usuarios["usuario2"], d, "https://sharepoint/relatorio")
+    svc.adicionar_pasta(usuarios["chefe"], d, r"\servidor\outra")  # gestor que pode editar a demanda
+    assert [p.caminho for p in d.pastas] == [r"\servidor\outorgas", "https://sharepoint/relatorio", r"\servidor\outra"]
+    assert d.pastas[1].eh_link and not d.pastas[0].eh_link
 
-    assert not svc.pode_definir_pasta_rede(usuarios["chefe"], d)
-    with pytest.raises(PermissaoNegada):
-        svc.definir_pasta_rede(usuarios["chefe"], d, "x")
+    svc.remover_pasta(usuarios["usuario2"], d, pasta.id)
+    assert len(d.pastas) == 2
+    assert d.historico[0].descricao == r"Removeu a pasta: Planilhas (\servidor\outorgas)."
+
     with pytest.raises(RegraNegocioError):
-        svc.definir_pasta_rede(usuarios["usuario"], d, "x" * 501)
+        svc.adicionar_pasta(usuarios["usuario"], d, "https://sharepoint/relatorio")  # repetida
+    with pytest.raises(RegraNegocioError):
+        svc.adicionar_pasta(usuarios["usuario"], d, "   ")
+    with pytest.raises(RegraNegocioError):
+        svc.adicionar_pasta(usuarios["usuario"], d, "x" * 501)
+
+
+def test_quem_nao_trabalha_na_demanda_nao_mexe_nas_pastas(usuarios, nova_demanda):
+    d = nova_demanda(usuarios["gerente"], atribuido_id=usuarios["usuario"].id)
+    pasta = svc.adicionar_pasta(usuarios["usuario"], d, r"\servidor\outorgas")
+    assert not svc.pode_gerenciar_pastas(usuarios["usuario2"], d)
+    with pytest.raises(PermissaoNegada):
+        svc.adicionar_pasta(usuarios["usuario2"], d, "x")
+    with pytest.raises(PermissaoNegada):
+        svc.remover_pasta(usuarios["usuario2"], d, pasta.id)
+
+
+def test_limite_de_pastas_por_demanda(usuarios, nova_demanda):
+    d = nova_demanda(usuarios["gerente"])
+    for n in range(svc.MAXIMO_PASTAS_REDE):
+        svc.adicionar_pasta(usuarios["gerente"], d, f"pasta-{n}")
+    with pytest.raises(RegraNegocioError):
+        svc.adicionar_pasta(usuarios["gerente"], d, "uma-a-mais")
 
 
 def test_somente_o_responsavel_define_o_prazo_acordado(usuarios, nova_demanda):
@@ -373,17 +397,16 @@ def test_todas_as_divisoes_sao_aceitas(usuarios, nova_demanda, divisao):
     assert d.divisao == divisao
 
 
-def test_pasta_da_rede_e_opcional_e_registrada_na_edicao(usuarios, nova_demanda, eixo):
+def test_pasta_da_criacao_vira_a_primeira_e_a_edicao_nao_mexe_nas_pastas(usuarios, nova_demanda, eixo):
     from app.services import demanda_service as svc
 
-    d = nova_demanda(usuarios["gerente"], pasta_rede="   ")
-    assert d.pasta_rede is None
+    assert nova_demanda(usuarios["gerente"], pasta_rede="   ").pastas == []
 
-    caminho = r"\servidor\outorgas\inventario"
+    d = nova_demanda(usuarios["gerente"], pasta_rede=r" \servidor\outorgas\inventario ")
+    assert [p.caminho for p in d.pastas] == [r"\servidor\outorgas\inventario"]
     svc.editar(usuarios["gerente"], d, {"eixo_id": eixo.id, "acao": d.acao, "produto": d.produto,
-                                         "divisao": d.divisao, "pasta_rede": caminho})
-    assert d.pasta_rede == caminho
-    assert any("pasta da rede" in h.descricao for h in d.historico)
+                                         "divisao": d.divisao, "pasta_rede": "ignorada"})
+    assert [p.caminho for p in d.pastas] == [r"\servidor\outorgas\inventario"]
 
 
 def test_regras_do_cadastro_de_divisoes(app, db, usuarios):

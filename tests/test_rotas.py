@@ -429,3 +429,19 @@ def test_tela_de_uso_so_para_o_administrador(app, db, client, login, usuarios):
     assert resposta.status_code == 200
     assert b"intruso@teste.gov.br" in resposta.data
     assert "Quadro".encode() in resposta.data  # página mais acessada
+
+
+def test_pastas_da_rede_pela_tela(client, login, usuarios, nova_demanda):
+    d = nova_demanda(usuarios["gerente"], atribuido_id=usuarios["usuario"].id)
+    login(usuarios["usuario"])
+    client.post(f"/demandas/{d.id}/pastas", data={"nome": "Planilhas", "caminho": r"\servidor"})
+    client.post(f"/demandas/{d.id}/pastas", data={"caminho": "https://sharepoint/b"})
+    resposta = client.get(f"/demandas/{d.id}")
+    assert b"Planilhas" in resposta.data and b"https://sharepoint/b" in resposta.data
+
+    client.post(f"/demandas/{d.id}/pastas/{d.pastas[0].id}/remover")
+    assert [p.caminho for p in d.pastas] == ["https://sharepoint/b"]
+
+    client.post("/logout")
+    login(usuarios["usuario2"])  # não trabalha na demanda
+    assert client.post(f"/demandas/{d.id}/pastas", data={"caminho": "x"}).status_code == 403

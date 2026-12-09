@@ -141,7 +141,7 @@ def detalhe(demanda_id):
         demanda=demanda,
         acoes=demanda_service.acoes_disponiveis(current_user, demanda),
         pode_prazo_acordado=demanda_service.pode_definir_prazo_acordado(current_user, demanda),
-        pode_pasta_rede=demanda_service.pode_definir_pasta_rede(current_user, demanda),
+        pode_pastas=demanda_service.pode_gerenciar_pastas(current_user, demanda),
         pendencias_atribuir=demanda_service.pendencias_para_atribuir(demanda),
         usuarios=usuario_service.listar_ativos(),
     )
@@ -237,17 +237,30 @@ def definir_gut(demanda_id):
     return redirect(url_for("demandas.detalhe", demanda_id=demanda.id))
 
 
-@bp.route("/demandas/<int:demanda_id>/pasta-rede", methods=["POST"])
+@bp.route("/demandas/<int:demanda_id>/pastas", methods=["POST"])
 @login_required
-def definir_pasta_rede(demanda_id):
+def adicionar_pasta(demanda_id):
     demanda = _obter_ou_404(demanda_id)
     try:
-        alterou = demanda_service.definir_pasta_rede(current_user, demanda, request.form.get("pasta_rede"))
-        flash("Pasta da rede salva." if alterou else "A pasta da rede não mudou.", "success")
+        demanda_service.adicionar_pasta(current_user, demanda, request.form.get("caminho"), request.form.get("nome"))
+        flash("Pasta da rede adicionada.", "success")
     except RegraNegocioError as erro:
         db.session.rollback()
         flash(erro.mensagem, "danger")
-    return redirect(url_for("demandas.detalhe", demanda_id=demanda.id))
+    return redirect(url_for("demandas.detalhe", demanda_id=demanda.id, _anchor="pastas"))
+
+
+@bp.route("/demandas/<int:demanda_id>/pastas/<int:pasta_id>/remover", methods=["POST"])
+@login_required
+def remover_pasta(demanda_id, pasta_id):
+    demanda = _obter_ou_404(demanda_id)
+    try:
+        demanda_service.remover_pasta(current_user, demanda, pasta_id)
+        flash("Pasta da rede removida.", "success")
+    except RegraNegocioError as erro:
+        db.session.rollback()
+        flash(erro.mensagem, "danger")
+    return redirect(url_for("demandas.detalhe", demanda_id=demanda.id, _anchor="pastas"))
 
 
 @bp.route("/demandas/<int:demanda_id>/comentarios", methods=["POST"])

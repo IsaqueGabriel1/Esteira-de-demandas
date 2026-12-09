@@ -15,7 +15,12 @@
           </div>
           {{ campo(form.acao) }}
           {{ campo(form.produto) }}
+          {% if demanda %}
+          <p class="small text-muted"><i class="bi bi-folder2-open"></i> As pastas da rede são adicionadas e removidas na tela da demanda.</p>
+          {% else %}
           {{ campo(form.pasta_rede) }}
+          <p class="small text-muted mt-n2">Outras pastas podem ser adicionadas depois, na tela da demanda.</p>
+          {% endif %}
           <div class="row">
             {{ campo(form.inicio, 'col-md-6') }}
             {{ campo(form.termino, 'col-md-6') }}

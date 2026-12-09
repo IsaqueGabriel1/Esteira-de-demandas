@@ -27,8 +27,6 @@ class Demanda(db.Model):
     produto = db.Column(db.Text, nullable=False)
     # Obrigatória em novas demandas; pode ficar vazia nas criadas antes de o campo existir.
     divisao = db.Column(db.String(20), nullable=True, index=True)
-    # Caminho ou link da pasta na rede onde está o trabalho realizado (opcional).
-    pasta_rede = db.Column(db.String(500), nullable=True)
     inicio = db.Column(db.Date, nullable=True)
     termino = db.Column(db.Date, nullable=True)
     # Definido pelo responsável; quando preenchido, é ele que define se a demanda está atrasada.
@@ -63,6 +61,13 @@ class Demanda(db.Model):
         back_populates="demanda",
         cascade="all, delete-orphan",
         order_by="HistoricoDemanda.id.desc()",
+    )
+    # Pastas na rede (caminho ou link) onde está o trabalho realizado
+    pastas = db.relationship(
+        "PastaRedeDemanda",
+        back_populates="demanda",
+        cascade="all, delete-orphan",
+        order_by="PastaRedeDemanda.id",
     )
     comentarios = db.relationship(
         "ComentarioDemanda",
@@ -103,3 +108,29 @@ class Demanda(db.Model):
 
     def __repr__(self):
         return f"<Demanda #{self.id} {self.status}>"
+
+
+class PastaRedeDemanda(db.Model):
+    """Pasta na rede (caminho ou link) ligada a uma demanda, com um nome opcional."""
+
+    __tablename__ = "pastas_rede_demanda"
+
+    id = db.Column(db.Integer, primary_key=True)
+    demanda_id = db.Column(
+        db.Integer, db.ForeignKey("demandas.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    nome = db.Column(db.String(100), nullable=True)
+    caminho = db.Column(db.String(500), nullable=False)
+    criado_por_id = db.Column(db.Integer, db.ForeignKey("usuarios.id"), nullable=False)
+    criado_em = db.Column(db.DateTime, nullable=False, default=agora)
+
+    demanda = db.relationship("Demanda", back_populates="pastas")
+    criado_por = db.relationship("Usuario")
+
+    @property
+    def eh_link(self):
+        return self.caminho.lower().startswith(("http://", "https://"))
+
+    @property
+    def rotulo(self):
+        return f"{self.nome} ({self.caminho})" if self.nome else self.caminho

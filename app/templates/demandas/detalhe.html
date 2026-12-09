@@ -74,24 +74,34 @@
         <p class="texto-longo">{{ demanda.acao }}</p>
         <h2 class="h6 text-uppercase text-muted small mt-3">Produto / Entrega</h2>
         <p class="texto-longo mb-0">{{ demanda.produto }}</p>
-        <h2 class="h6 text-uppercase text-muted small mt-3">Pasta da Rede</h2>
-        {% if demanda.pasta_rede %}
-        <div class="d-flex align-items-center gap-2">
-          {% if demanda.pasta_rede.lower().startswith(('http://', 'https://')) %}
-          <a href="{{ demanda.pasta_rede }}" target="_blank" rel="noopener" class="text-break"><i class="bi bi-folder2-open"></i> {{ demanda.pasta_rede }}</a>
-          {% else %}
-          <code class="text-break"><i class="bi bi-folder2-open"></i> {{ demanda.pasta_rede }}</code>
+        <h2 class="h6 text-uppercase text-muted small mt-3" id="pastas">Pastas da Rede</h2>
+        {% for pasta in demanda.pastas %}
+        <div class="d-flex align-items-center gap-2 {{ 'mb-2' if not loop.last }}">
+          <div class="flex-grow-1 text-break">
+            {% if pasta.nome %}<div class="small fw-semibold">{{ pasta.nome }}</div>{% endif %}
+            {% if pasta.eh_link %}
+            <a href="{{ pasta.caminho }}" target="_blank" rel="noopener"><i class="bi bi-folder2-open"></i> {{ pasta.caminho }}</a>
+            {% else %}
+            <code><i class="bi bi-folder2-open"></i> {{ pasta.caminho }}</code>
+            {% endif %}
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" data-copiar="{{ pasta.caminho }}" title="Copiar"><i class="bi bi-clipboard"></i> Copiar</button>
+          {% if pode_pastas %}
+          <form method="post" action="{{ url_for('demandas.remover_pasta', demanda_id=demanda.id, pasta_id=pasta.id) }}" class="flex-shrink-0" onsubmit="return confirm('Remover esta pasta da demanda?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger" title="Remover"><i class="bi bi-trash"></i></button>
+          </form>
           {% endif %}
-          <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" data-copiar="{{ demanda.pasta_rede }}" title="Copiar"><i class="bi bi-clipboard"></i> Copiar</button>
         </div>
-        {% elif not pode_pasta_rede %}
-        <p class="text-muted mb-0">Não informada.</p>
-        {% endif %}
-        {% if pode_pasta_rede %}
-        <form method="post" action="{{ url_for('demandas.definir_pasta_rede', demanda_id=demanda.id) }}" class="d-flex gap-2 mt-2">
+        {% else %}
+        <p class="text-muted mb-0">Nenhuma pasta informada.</p>
+        {% endfor %}
+        {% if pode_pastas %}
+        <form method="post" action="{{ url_for('demandas.adicionar_pasta', demanda_id=demanda.id) }}" class="row g-2 mt-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="text" name="pasta_rede" maxlength="500" class="form-control form-control-sm" value="{{ demanda.pasta_rede or '' }}" placeholder="Ex.: \\servidor\outorgas\trabalho">
-          <button class="btn btn-sm btn-primary flex-shrink-0">Salvar</button>
+          <div class="col-md-4"><input type="text" name="nome" maxlength="100" class="form-control form-control-sm" placeholder="Nome (opcional)" aria-label="Nome da pasta"></div>
+          <div class="col-md"><input type="text" name="caminho" maxlength="500" required class="form-control form-control-sm" placeholder="Ex.: \\servidor\outorgas\trabalho" aria-label="Caminho ou link da pasta"></div>
+          <div class="col-md-auto"><button class="btn btn-sm btn-primary w-100"><i class="bi bi-plus-lg"></i> Adicionar pasta</button></div>
         </form>
         {% endif %}
       </div>

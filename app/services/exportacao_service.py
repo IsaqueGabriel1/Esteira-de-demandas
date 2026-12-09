@@ -11,7 +11,7 @@ except Exception:
     FUSO_LOCAL = timezone(timedelta(hours=-3))
 
 CABECALHO = [
-    "ID", "Eixo", "Divisão", "Ação", "Produto / Entrega", "Pasta da Rede", "Status", "Atrasada", "Início", "Término",
+    "ID", "Eixo", "Divisão", "Ação", "Produto / Entrega", "Pastas da Rede", "Status", "Atrasada", "Início", "Término",
     "Prazo acordado", "Responsável", "Apoio", "G", "U", "T", "Prioridade (P)", "Faixa", "Criada em",
 ]
 
@@ -32,7 +32,7 @@ def demandas_para_csv(demandas):
             d.divisao or "",
             d.acao,
             d.produto,
-            d.pasta_rede or "",
+            " ; ".join(p.rotulo for p in d.pastas),
             d.status_rotulo,
             "Sim" if d.atrasada else "Não",
             _data(d.inicio),
